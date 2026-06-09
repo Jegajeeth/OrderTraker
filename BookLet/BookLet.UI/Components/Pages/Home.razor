@@ -1,0 +1,111 @@
+﻿@page "/"
+
+@using BookLet.UI.Components.Layout
+@using BookLet.UI.Models
+@using BookLet.UI.Helpers
+@layout LandingLayout
+
+@inject IConfiguration _config
+@inject BookDBContext _context
+
+<img width="40" src="~/images/cart.jpg" /> @(ViewData["cartNo"])
+<br />
+<div class="text-center">
+
+    <h1 class="display-5">Our Books:</h1>
+    <table class="table">
+        <tr>
+            <th>Name</th>
+            <th>Author</th>
+            <th>Pages</th>
+            <th>Price</th>
+            <th></th>
+        </tr>
+
+        @{ var books = ViewData["books"] as List<Book> ?? new List<Book>(); }
+
+        @foreach (Book book in books)
+        {
+            <tr>
+                <td>
+                    @book.Name
+                </td>
+                <td>
+                    @book.Author
+                </td>
+                <td>
+                    @book.Pages
+                </td>
+                <td>
+                    @book.Price
+                </td>
+                <td>
+                    @if (book.InStock < -1)
+                    {
+                        <p>Out of stock :-(</p>
+                    }
+                    else
+                    {
+                        <form @formname="AddToCartForm" method="post">
+                            <input type="hidden" name="bookId" value="@book.ID" />
+                            <button>Add to shopping cart</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </table>
+    <form @formname="LoadForm" asp-page-handler="Load" method="post">
+        <button>Load Books to DB</button>
+    </form>
+
+    @if (ViewData["Error"] != null)
+    {
+        <p style='color: red'>@ViewData["Error"]</p>
+    }
+</div>
+
+@code
+{
+    public Dictionary<string, object> ViewData { get; set; } = new Dictionary<string, object>();
+    
+    protected override async Task OnInitializedAsync()
+    {
+        ViewData["Title"] = "Home";
+        ViewData["cartNo"] = 0;
+        ViewData["books"] = new List<Book>();
+        ViewData["Error"] = null;
+        await Task.Run(() => OnPostLoad());
+        await Task.Run(() => OnGet());
+    }
+
+    public void OnGet()
+    {
+        List<Book>? books = new List<Book>();
+
+        try
+        {
+            books = _context.Books.ToList();
+        }
+        catch (Exception ex)
+        {
+            ViewData["Error"] = ex.Message;
+            ViewData["books"] = books;
+            return;
+        }
+
+        // UNCOMMENT AFTER ADDING REDIS
+        //Get data about the shopping cart
+        //var client = GetRedisClient();
+        //var cartItems = client.GetListCount("cart");
+        //ViewData["cartNo"] = cartItems;
+
+        ViewData["books"] = books;
+
+    }
+    public void OnPostLoad()
+    {
+        BookLoader.LoadBooks(_context);
+    }
+
+}

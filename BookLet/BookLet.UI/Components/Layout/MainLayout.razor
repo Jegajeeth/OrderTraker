@@ -1,23 +1,25 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+<header>
+    <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-danger box-shadow mb-3">
+        <div class="container">
+            <a class="navbar-brand" href="/"><span class="brand-name">BookLet!</span></a>
+            <a class="navbar-brand" href="/">Home</a>
+            <a class="navbar-brand" href="/weather">Weather</a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target=".navbar-collapse"
+                    aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+                <span class="navbar-toggler-icon"></span>
+            </button>
         </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
+    </nav>
+</header>
+<div class="container">
+    <main role="main" class="pb-3">
+        @Body
     </main>
 </div>
-
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+<footer class="border-top footer text-muted">
+    <div class="container">
+        <p>&copy; @DateTime.Now.Year - BookLet!</p>
+    </div>
+</footer>

@@ -1,64 +1,106 @@
-﻿@page "/weather"
-@attribute [StreamRendering]
+@page "/weather"
+@using System.Net
+@using System.Net.Sockets
+@inject IHttpClientFactory HttpFactory
 
 <PageTitle>Weather</PageTitle>
 
-<h1>Weather</h1>
+<div class="text-center">
 
-<p>This component demonstrates showing data.</p>
-
-@if (forecasts == null)
-{
-    <p><em>Loading...</em></p>
-}
-else
-{
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th aria-label="Temperature in Celsius">Temp. (C)</th>
-                <th aria-label="Temperature in Farenheit">Temp. (F)</th>
-                <th>Summary</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var forecast in forecasts)
-            {
-                <tr>
-                    <td>@forecast.Date.ToShortDateString()</td>
-                    <td>@forecast.TemperatureC</td>
-                    <td>@forecast.TemperatureF</td>
-                    <td>@forecast.Summary</td>
-                </tr>
-            }
-        </tbody>
-    </table>
-}
-
-@code {
-    private WeatherForecast[]? forecasts;
-
-    protected override async Task OnInitializedAsync()
+    <h1 class="display-5">Our Weather:</h1>
+    <EditForm Model="this" OnValidSubmit="GetWeatherAsync" FormName="weather">
+        Weather Server IP:
+        <input type="text" @bind="ip" />
+        <button type="submit" disabled="@busy">Get Weather</button>
+    </EditForm>
+    <br /><br />
+    @if (!string.IsNullOrEmpty(weather))
     {
-        // Simulate asynchronous loading to demonstrate streaming rendering
-        await Task.Delay(500);
-
-        var startDate = DateOnly.FromDateTime(DateTime.Now);
-        var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
-        forecasts = Enumerable.Range(1, 5).Select(index => new WeatherForecast
-        {
-            Date = startDate.AddDays(index),
-            TemperatureC = Random.Shared.Next(-20, 55),
-            Summary = summaries[Random.Shared.Next(summaries.Length)]
-        }).ToArray();
+        <p>@weather degrees Celsius</p>
+    }
+    else if (!string.IsNullOrEmpty(error))
+    {
+        <p style="color: red;">@error</p>
+    }
+    else
+    {
+        <p>No weather data</p>
     }
 
-    private class WeatherForecast
+</div>
+
+@code {
+    private string? ip;
+    private string? weather;
+    private string? error;
+    private bool busy;
+
+    private async Task GetWeatherAsync()
     {
-        public DateOnly Date { get; set; }
-        public int TemperatureC { get; set; }
-        public string? Summary { get; set; }
-        public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+        weather = null;
+        error = null;
+
+        if (!TryValidateIp(ip, out var validated, out var reason))
+        {
+            error = reason;
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var client = HttpFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(5);
+            var resp = await client.GetAsync($"http://{validated}/api/weather");
+            weather = await resp.Content.ReadAsStringAsync();
+        }
+        catch (Exception ex)
+        {
+            error = "Error getting weather data: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // Basic SSRF guard: only accept a syntactically valid IP literal and block
+    // loopback / private / link-local / multicast / reserved ranges. TODO: replace
+    // with an explicit allow-list of approved weather servers.
+    private static bool TryValidateIp(string? input, out string validated, out string reason)
+    {
+        validated = string.Empty;
+        reason = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            reason = "IP address is required.";
+            return false;
+        }
+        if (!IPAddress.TryParse(input.Trim(), out var addr))
+        {
+            reason = "Invalid IP address format.";
+            return false;
+        }
+        if (IPAddress.IsLoopback(addr) || addr.IsIPv6LinkLocal || addr.IsIPv6Multicast || IsPrivateOrReservedV4(addr))
+        {
+            reason = "Loopback, private, link-local, or multicast addresses are not allowed.";
+            return false;
+        }
+
+        validated = addr.ToString();
+        return true;
+    }
+
+    private static bool IsPrivateOrReservedV4(IPAddress addr)
+    {
+        if (addr.AddressFamily != AddressFamily.InterNetwork) return false;
+        var b = addr.GetAddressBytes();
+        return b[0] == 0
+            || b[0] == 10
+            || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+            || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 169 && b[1] == 254)
+            || b[0] >= 224;
     }
 }

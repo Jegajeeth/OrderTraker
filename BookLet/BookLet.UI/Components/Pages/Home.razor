@@ -1,14 +1,14 @@
-﻿@page "/"
-
-@using BookLet.UI.Components.Layout
+@page "/"
 @using BookLet.UI.Models
 @using BookLet.UI.Helpers
-@layout LandingLayout
+@using Microsoft.EntityFrameworkCore
+@using StackExchange.Redis
+@inject IDbContextFactory<BookDBContext> DbFactory
+@inject IConfiguration Config
 
-@inject IConfiguration _config
-@inject BookDBContext _context
+<PageTitle>Home page</PageTitle>
 
-<img width="40" src="~/images/cart.jpg" /> @(ViewData["cartNo"])
+<img width="40" src="images/cart.jpg" /> (@cartNo)
 <br />
 <div class="text-center">
 
@@ -22,90 +22,93 @@
             <th></th>
         </tr>
 
-        @{ var books = ViewData["books"] as List<Book> ?? new List<Book>(); }
-
-        @foreach (Book book in books)
+        @foreach (var book in books)
         {
             <tr>
+                <td>@book.Name</td>
+                <td>@book.Author</td>
+                <td>@book.Pages</td>
+                <td>@book.Price</td>
                 <td>
-                    @book.Name
-                </td>
-                <td>
-                    @book.Author
-                </td>
-                <td>
-                    @book.Pages
-                </td>
-                <td>
-                    @book.Price
-                </td>
-                <td>
-                    @if (book.InStock < -1)
+                    @if (book.InStock <= 0)
                     {
                         <p>Out of stock :-(</p>
                     }
                     else
                     {
-                        <form @formname="AddToCartForm" method="post">
-                            <input type="hidden" name="bookId" value="@book.ID" />
-                            <button>Add to shopping cart</button>
-                        </form>
+                        <button class="btn btn-secondary" @onclick="() => AddToCartAsync(book.ID)">Add to shopping cart</button>
                     }
                 </td>
             </tr>
         }
     </table>
-    <form @formname="LoadForm" asp-page-handler="Load" method="post">
-        <button>Load Books to DB</button>
-    </form>
+    <button class="btn btn-secondary" @onclick="LoadBooksAsync">Load Books to DB</button>
 
-    @if (ViewData["Error"] != null)
+    @if (!string.IsNullOrEmpty(error))
     {
-        <p style='color: red'>@ViewData["Error"]</p>
+        <p style="color: red">@error</p>
     }
 </div>
 
-@code
-{
-    public Dictionary<string, object> ViewData { get; set; } = new Dictionary<string, object>();
-    
-    protected override async Task OnInitializedAsync()
-    {
-        ViewData["Title"] = "Home";
-        ViewData["cartNo"] = 0;
-        ViewData["books"] = new List<Book>();
-        ViewData["Error"] = null;
-        await Task.Run(() => OnPostLoad());
-        await Task.Run(() => OnGet());
-    }
+@code {
+    private List<Book> books = new();
+    private int cartNo;
+    private string? error;
 
-    public void OnGet()
-    {
-        List<Book>? books = new List<Book>();
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
 
+    private async Task RefreshAsync()
+    {
+        error = null;
         try
         {
-            books = _context.Books.ToList();
+            await using var ctx = await DbFactory.CreateDbContextAsync();
+            books = await ctx.Books.ToListAsync();
         }
         catch (Exception ex)
         {
-            ViewData["Error"] = ex.Message;
-            ViewData["books"] = books;
+            error = ex.Message;
+            books = new();
             return;
         }
 
         // UNCOMMENT AFTER ADDING REDIS
-        //Get data about the shopping cart
-        //var client = GetRedisClient();
-        //var cartItems = client.GetListCount("cart");
-        //ViewData["cartNo"] = cartItems;
-
-        ViewData["books"] = books;
-
+        // Get data about the shopping cart
+        // var db = GetRedisClient();
+        // cartNo = (int)db.ListLength("cart");
     }
-    public void OnPostLoad()
+
+    private async Task AddToCartAsync(int bookId)
     {
-        BookLoader.LoadBooks(_context);
+        // UNCOMMECT AFTER ADDING REDIS
+        // var db = GetRedisClient();
+        // var existing = db.ListRange("cart").Select(v => (string)v!).ToList();
+        // if (!existing.Contains(bookId.ToString()))
+        // {
+        // await using var ctx = await DbFactory.CreateDbContextAsync();
+        // var book = await ctx.Books.FindAsync(bookId);
+        // if (book is not null)
+        // {
+        // book.InStock--;
+        // await ctx.SaveChangesAsync();
+        // }
+        // db.ListRightPush("cart", bookId.ToString());
+        // }
+
+        await RefreshAsync();
     }
 
+    private async Task LoadBooksAsync()
+    {
+        await using var ctx = await DbFactory.CreateDbContextAsync();
+        BookLoader.LoadBooks(ctx);
+        await RefreshAsync();
+    }
+
+    private IDatabase GetRedisClient()
+    {
+        var conString = Config.GetValue<string>("Redis:ConnectionString");
+        var connection = ConnectionMultiplexer.Connect(conString!);
+        return connection.GetDatabase();
+    }
 }
